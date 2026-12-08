@@ -42,8 +42,23 @@ for (const f of pages) {
 
 // Required public facts and links
 const all = pages.map((f) => readFileSync(f, 'utf8')).join('\n');
-const need = ['https://www.youtube.com/@InfluencersInvolved', 'https://www.tiktok.com/@influencersinvolved', 'Analytics and cookies', 'Cookie preferences', 'https://www.zeffy.com/en-US/donation-form/support-influencers-involved', 'https://www.facebook.com/InfluencersInvolved', 'https://www.instagram.com/influencersinvolved', 'https://www.linkedin.com/company/influencersinvolved', 'EIN 39-2242545', '800 W Central Rd, Suite 120', 'grants@influencersinvolved.org', 'U.S. &amp; International Donations', 'Support Influencers Involved from the United States or abroad. Donate securely by card through Zeffy.', '100% of your intended donation goes to Influencers Involved, with no platform or processing fees deducted by Zeffy. A separate optional contribution to Zeffy may be offered at checkout.', 'Donations are processed in U.S. dollars (USD). Your bank may apply currency conversion or foreign transaction fees. Card availability may vary by country.'];
+const need = ['https://www.youtube.com/@InfluencersInvolved', 'https://www.tiktok.com/@influencersinvolved', 'Analytics and cookies', 'Cookie preferences', 'https://www.facebook.com/InfluencersInvolved', 'https://www.instagram.com/influencersinvolved', 'https://www.linkedin.com/company/influencersinvolved', 'EIN 39-2242545', '800 W Central Rd, Suite 120', 'grants@influencersinvolved.org'];
+const donateNeed = ['https://www.zeffy.com/en-US/donation-form/support-influencers-involved', 'U.S. &amp; International Donations', 'Support Influencers Involved from the United States or abroad. Donate securely by card through Zeffy.', '100% of your intended donation goes to Influencers Involved, with no platform or processing fees deducted by Zeffy. A separate optional contribution to Zeffy may be offered at checkout.', 'Donations are processed in U.S. dollars (USD). Your bank may apply currency conversion or foreign transaction fees. Card availability may vary by country.'];
 for (const n of need) if (!all.includes(n)) problems.push(`missing required content: ${n}`);
+
+// Donate page: the full Zeffy page, or (while src/config.json donate.underConstruction is true) the temporary under-construction page.
+{
+  const cfg = JSON.parse(readFileSync(join(root, '..', 'src', 'config.json'), 'utf8'));
+  const donatePage = readFileSync(join(root, 'donate', 'index.html'), 'utf8');
+  if (cfg.donate.underConstruction === true) {
+    if (!/Our Donate page is under construction/.test(donatePage)) problems.push('donate: under-construction notice is missing');
+    if (/zeffy|paypal|donorbox|stripe/i.test(donatePage)) problems.push('donate: the under-construction page must not link to or mention any donation provider');
+    if (!/<link rel="canonical" href="https:\/\/influencersinvolved\.org\/donate\/"/.test(donatePage)) problems.push('donate: canonical must stay /donate/');
+    if (!pages.some((f) => f.endsWith(join('donate', 'index.html')))) problems.push('donate: page is missing');
+  } else {
+    for (const n of donateNeed) if (!donatePage.includes(n) && !all.includes(n)) problems.push(`missing required content: ${n}`);
+  }
+}
 
 // Structured data lists exactly the five official accounts.
 { const m = /<script type="application\/ld\+json">([^<]+)<\/script>/.exec(readFileSync(join(root, 'index.html'), 'utf8')); const same = m ? JSON.parse(m[1]).sameAs : [];

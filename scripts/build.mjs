@@ -99,7 +99,10 @@ const layout = readFileSync(join(src, 'layout.html'), 'utf8');
 mkdirSync(out, { recursive: true });
 const sitemap = [];
 for (const f of readdirSync(join(src, 'pages')).filter((n) => n.endsWith('.html'))) {
-  const { meta, body } = parsePage(join(src, 'pages', f));
+  // Temporary switch: while config.donate.underConstruction is true, /donate/ is built from the under-construction page.
+  // To restore the full Donate page, set it to false in src/config.json and rebuild (the original page is untouched).
+  const underConstruction = f === 'donate.html' && config.donate.underConstruction === true;
+  const { meta, body } = parsePage(underConstruction ? join(src, 'pages-extra', 'donate-under-construction.html') : join(src, 'pages', f));
   const path = meta.path;
   const nav = NAV.map(([href, label]) => `<li><a href="${href}"${href === path ? ' aria-current="page"' : ''}>${label}</a></li>`).join('');
   const footNav = FOOT_NAV;
