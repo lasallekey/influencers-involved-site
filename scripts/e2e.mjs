@@ -1,7 +1,7 @@
 // Browser end-to-end check. Starts its own local preview server (fresh in-memory database, synthetic data only),
 // so the exactly-20 registry threshold can be tested deterministically. SHOTS=1 writes screenshots to docs/screenshots/.
 import { createRequire } from 'node:module';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -10,6 +10,7 @@ const PORT = Number(process.env.E2E_PORT || 8900 + Math.floor(Math.random() * 90
 const BASE = `http://127.0.0.1:${PORT}`;
 const OUT = new URL('../docs/screenshots/', import.meta.url).pathname;
 const SHOTS = process.env.SHOTS === '1';
+const DONATE_UNDER_CONSTRUCTION = JSON.parse(readFileSync(new URL('../src/config.json', import.meta.url), 'utf8')).donate.underConstruction === true;
 if (SHOTS) mkdirSync(OUT, { recursive: true });
 
 const server = spawn('node', ['--disable-warning=ExperimentalWarning', 'scripts/dev-server.mjs'], { env: { ...process.env, PORT: String(PORT) }, stdio: 'ignore' });
@@ -74,15 +75,22 @@ for (const [label, vp] of Object.entries(SIZES)) {
     ok(!(await page.locator('#site-nav').isVisible()), 'mobile: Escape closes the menu');
   }
 
-  // 4. Donate: Zeffy active, PayPal absent, notice verbatim.
+  // 4. Donate: Zeffy active, PayPal absent, notice verbatim (or, while donate.underConstruction is true, the temporary page with no provider link).
   await page.goto(BASE + '/donate/');
-  const donate = await page.evaluate(() => ({ z: [...document.querySelectorAll('a')].filter((a) => a.href.includes('zeffy.com')).map((a) => a.href), paypal: /paypal/i.test(document.body.innerText), text: document.body.innerText }));
-  ok(donate.z.length >= 1 && donate.z.every((u) => u === ZEFFY), `${label} donate: ${donate.z.length} Zeffy button(s), all exact`);
-  const need = ['U.S. & International Donations', 'Support Influencers Involved from the United States or abroad. Donate securely by card through Zeffy.', '100% of your intended donation goes to Influencers Involved, with no platform or processing fees deducted by Zeffy. A separate optional contribution to Zeffy may be offered at checkout.', 'Donations are processed in U.S. dollars (USD). Your bank may apply currency conversion or foreign transaction fees. Card availability may vary by country.'];
-  ok(need.every((x) => donate.text.includes(x)), `${label} donate: corrected U.S. & international wording (heading, description, fee explanation, USD note) shown verbatim`);
-  ok(!/have not yet established/i.test(donate.text) && !donate.paypal && !/donorbox|\bstripe\b/i.test(donate.text), `${label} donate: old notice gone; no PayPal, Donorbox or Stripe`);
-  const providers = await page.evaluate(() => [...document.querySelectorAll('a[href^="http"]')].map((a) => new URL(a.href).hostname).filter((h) => !/(^|\.)(facebook|instagram|linkedin|youtube|tiktok)\.com$/.test(h)));
-  ok(providers.length > 0 && providers.every((h) => h.endsWith('zeffy.com')), `${label} donate: Zeffy is the only external donation destination`);
+  if (DONATE_UNDER_CONSTRUCTION) {
+    const uc = await page.evaluate(() => ({ h1: document.querySelector('h1')?.textContent || '', ext: [...document.querySelectorAll('main a[href^="http"]')].map((a) => a.href), text: document.body.innerText, nav: [...document.querySelectorAll('header a')].some((a) => a.getAttribute('href') === '/donate/') }));
+    ok(/Our Donate page is under construction/.test(uc.h1), `${label} donate: under-construction notice shown`);
+    ok(uc.ext.length === 0 && !/zeffy|paypal|donorbox|\bstripe\b/i.test(uc.text), `${label} donate: no donation provider link or mention while under construction`);
+    ok(await page.locator('main a[href="/challenge/#join"]').count() >= 1 && await page.locator('main a[href="/contact/"]').count() >= 1, `${label} donate: points visitors to the Challenge and Contact meanwhile`);
+  } else {
+    const donate = await page.evaluate(() => ({ z: [...document.querySelectorAll('a')].filter((a) => a.href.includes('zeffy.com')).map((a) => a.href), paypal: /paypal/i.test(document.body.innerText), text: document.body.innerText }));
+    ok(donate.z.length >= 1 && donate.z.every((u) => u === ZEFFY), `${label} donate: ${donate.z.length} Zeffy button(s), all exact`);
+    const need = ['U.S. & International Donations', 'Support Influencers Involved from the United States or abroad. Donate securely by card through Zeffy.', '100% of your intended donation goes to Influencers Involved, with no platform or processing fees deducted by Zeffy. A separate optional contribution to Zeffy may be offered at checkout.', 'Donations are processed in U.S. dollars (USD). Your bank may apply currency conversion or foreign transaction fees. Card availability may vary by country.'];
+    ok(need.every((x) => donate.text.includes(x)), `${label} donate: corrected U.S. & international wording (heading, description, fee explanation, USD note) shown verbatim`);
+    ok(!/have not yet established/i.test(donate.text) && !donate.paypal && !/donorbox|\bstripe\b/i.test(donate.text), `${label} donate: old notice gone; no PayPal, Donorbox or Stripe`);
+    const providers = await page.evaluate(() => [...document.querySelectorAll('a[href^="http"]')].map((a) => new URL(a.href).hostname).filter((h) => !/(^|\.)(facebook|instagram|linkedin|youtube|tiktok)\.com$/.test(h)));
+    ok(providers.length > 0 && providers.every((h) => h.endsWith('zeffy.com')), `${label} donate: Zeffy is the only external donation destination`);
+  }
 
   // 5. Charity selector: undecided + other pinned at the top, 9 categories, ~100 names; no search field.
   await page.goto(BASE + '/challenge/#join', { waitUntil: 'networkidle' });
